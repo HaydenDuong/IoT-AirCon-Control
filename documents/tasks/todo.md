@@ -96,14 +96,14 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Acceptance criteria:**
 
-- [ ] Each ADR records context, options, decision, consequences, and revisit conditions.
-- [ ] Modular monolith versus microservices is explicitly considered.
-- [ ] Choices are justified by current requirements rather than resume keywords.
+- [x] Each ADR records context, options, decision, consequences, and revisit conditions.
+- [x] Modular monolith versus microservices is explicitly considered.
+- [x] Choices are justified by current requirements rather than resume keywords.
 
 **Verification:**
 
-- [ ] Mentor reviews ADRs.
-- [ ] Developer explains one rejected alternative fairly.
+- [x] Mentor reviews ADRs.
+- [x] Developer explains one rejected alternative fairly.
 
 **Dependencies:** Task 4
 
@@ -144,7 +144,7 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 - [x] Focused unit tests pass: `npm test -- src/aircon/domain/decide-next-mode.spec.ts`.
 - [x] Mutation of input is absent; the function reads its input and returns a mode value.
-- [ ] Explain why this logic belongs outside the MQTT consumer.
+- [x] Explain why this logic belongs outside the MQTT consumer.
 
 **Dependencies:** Task 6
 
@@ -152,10 +152,10 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 ## Checkpoint B: Pure domain behaviour
 
-- [ ] Tasks 4-7 satisfy their acceptance criteria.
-- [ ] Domain tests run without infrastructure.
-- [ ] Naming and boundaries have been reviewed.
-- [ ] Review with mentor before persistence work.
+- [x] Tasks 4-7 satisfy their acceptance criteria.
+- [x] Domain tests run without infrastructure.
+- [x] Naming and boundaries have been reviewed.
+- [x] Review with mentor before persistence work.
 
 ## Task 8: Model state transitions
 
@@ -170,7 +170,7 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 **Verification:**
 
 - [x] Unit tests cover `OFF`-to-`HEAT`, `HEAT`-to-`OFF`, `OFF`-to-`COOL`, `COOL`-to-`OFF`, unchanged mode, and both forbidden direct reversals. New-zone initialisation is deliberately handled by the `OFF` initial-state policy rather than an unknown-to-mode transition.
-- [ ] Explain the difference between a temperature reading, decision, and simulated command.
+- [x] Explain the difference between a temperature reading, decision, and simulated command.
 
 **Dependencies:** Task 7
 
