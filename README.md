@@ -1,124 +1,135 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# IoT AirCon Control
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A learning project modelling one temperature-controlled home zone with simulated **OFF**, **HEAT**, and **COOL** modes. Built with TypeScript and NestJS to practise domain modelling, idempotent event processing, and test-driven development.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Rebuilt from an earlier university IoT project through small, tested increments.
 
-## Description
+> **Work in progress.** Domain rules and application processing are implemented and tested with in-memory repositories. PostgreSQL persistence and MQTT integration are planned. This project does not control physical HVAC equipment.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Current progress
 
-## Project setup
+| Area                                                              | Status                                  |
+| ----------------------------------------------------------------- | --------------------------------------- |
+| Pure mode decisions and hysteresis                                | Implemented with unit tests             |
+| Transition modelling and direct-reversal guards                   | Implemented with unit tests             |
+| Duplicate, conflicting, stale, and equal-timestamp event handling | Implemented in the application use case |
+| Persistence contract and sequential retry behaviour               | Tested with in-memory repositories      |
+| PostgreSQL adapter, transactions, and concurrency verification    | Planned                                 |
+| MQTT ingestion, payload validation, and deterministic simulator   | Planned                                 |
+| End-to-end flow, instrumentation, and load testing                | Planned                                 |
 
-```bash
-$ npm install
+See the [task list](documents/tasks/todo.md) for acceptance criteria and the [implementation plan](documents/tasks/plan.md) for scope.
+
+## Control rules
+
+The initial scope is one home, one zone (`bedroom`), and one simulated temperature sensor. Comfort preferences are supplied as lower and upper Celsius bounds.
+
+- From **OFF**, heating starts below `lowerC - 2`; cooling starts above `upperC + 2`.
+- An active mode returns to **OFF** at the rounded midpoint of the comfort range.
+- Direct **HEAT → COOL** and **COOL → HEAT** transitions are forbidden. Opposite modes must be separated by **OFF** on a later accepted event.
+- Transition history records mode changes, rather than every reading.
+
+For a comfort range of **20–24°C**, **17°C** requests **HEAT** from **OFF**. A subsequent accepted reading of **19°C** keeps heating active; **22°C** requests **OFF**.
+
+These are simulation rules, not equipment-safety guarantees.
+
+## Event processing
+
+Each logical temperature reading has its own identity:
+
+```json
+{
+  "eventId": "event-112",
+  "sensorId": "bedroom-temperature-1",
+  "zoneId": "bedroom",
+  "observedAt": "2026-11-26T16:05:00.000Z",
+  "roomTemperatureC": 17
+}
 ```
 
-## Compile and run the project
+The application use case expects validated input. Identity checks precede timestamp ordering:
 
-```bash
-# development
-$ npm run start
+| Condition                                                               | Outcome     |
+| ----------------------------------------------------------------------- | ----------- |
+| Processed ID, same validated payload                                    | `DUPLICATE` |
+| Processed ID, different validated payload                               | `CONFLICT`  |
+| New ID, observation older than the last accepted reading                | `STALE`     |
+| New ID, observation equal to the last accepted reading                  | `NON_NEWER` |
+| New ID, newer observation, or first observation for an initialized zone | `ACCEPTED`  |
 
-# watch mode
-$ npm run start:dev
+An accepted event is recorded even when the mode does not change. It advances the observation time, but creates history only when the mode changes.
 
-# production mode
-$ npm run start:prod
+The persistence port requires the processed event, updated state, and optional history to commit atomically. Application tests verify orchestration and sequential retries. Database atomicity and concurrent processing require the planned PostgreSQL adapter and integration tests.
+
+See the [event contract](documents/event-contract.md) for validation rules, ordering, and invariants.
+
+## Architecture
+
+The project uses a **modular monolith**. Pure domain functions are independent of NestJS, messaging clients, and database libraries.
+
+Current flow, exercised through tests:
+
+```mermaid
+flowchart LR
+    E[Validated temperature event] --> A[Application use case]
+    A --> D[Pure domain functions]
+    A --> P[Persistence port]
+    P --> F[In-memory test repository]
 ```
 
-## Run tests
+The planned system adds a simulator and Mosquitto ingestion adapter before the application boundary, and a PostgreSQL adapter behind the persistence port. Starting the NestJS scaffold does not yet run that complete flow.
 
-```bash
-# unit tests
-$ npm run test
+| Decision                                                                   | Rationale                                                                                                                       |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [Modular monolith](documents/decisions/001-use-modular-monolith.md)        | Keep deployment simple while preserving boundaries; independent service scaling is not currently needed.                        |
+| [PostgreSQL](documents/decisions/002-use-postgresql-for-persistence.md)    | Provide an authoritative store with unique event IDs, transactions, and relational constraints. Adapter implementation is next. |
+| [Local Mosquitto](documents/decisions/003-use-mosquitto-for-local-mqtt.md) | Introduce MQTT locally after core state processing is established. Integration is deferred.                                     |
 
-# e2e tests
-$ npm run test:e2e
+## Try the current implementation
 
-# test coverage
-$ npm run test:cov
+Use Node.js and npm. The repository records `npm@12.2.0` in `package.json`; the lockfile records dependency versions.
+
+```sh
+git clone https://github.com/HaydenDuong/IoT-AirCon-Control.git
+cd IoT-AirCon-Control
+npm ci
+npm test
 ```
 
-## Deployment
+No broker or database is needed for the current unit tests. To run the application-processing scenarios:
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+```sh
+npm test -- src/aircon/application/process-temperature-event.spec.ts
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Tests cover decisions, transitions, ordering, first observations, missing state, accepted readings without mode changes, and sequential retries without repeated history.
 
-## Observability
+### Development commands
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+| Command              | Purpose                                 |
+| -------------------- | --------------------------------------- |
+| `npm test`           | Run unit tests                          |
+| `npm run test:watch` | Rerun tests during development          |
+| `npm run lint`       | Run type-aware Oxlint checks            |
+| `npm run build`      | Compile the NestJS application          |
+| `npm run format`     | Format TypeScript source and tests      |
+| `npm run start:dev`  | Start the NestJS scaffold in watch mode |
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+See [project commands](documents/learning_documents/project-commands.md) for explanations and additional scripts.
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## Explore the code
 
-To add it to this project:
+- [Domain logic](src/aircon/domain): pure mode decisions, transition models, and their tests.
+- [Application processing](src/aircon/application): event-processing use case, persistence port, and tests.
+- [Architecture decisions](documents/decisions): alternatives, trade-offs, and rationale.
+- [Learning notes](documents/learning_documents): concepts and development workflow.
 
-```bash
-$ npm install @nestjs/observe
-```
+## Next steps and limits
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
+Next: implement the PostgreSQL adapter and verify transactions against an isolated real database, followed by concurrency tests and MQTT integration.
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+Multiple zones, occupancy rules, weather forecasts, physical actuation, microservices, Kubernetes, and cloud deployment are outside the initial scope. This project makes no production-readiness or building-scale performance claims.
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+No project license has been granted; `package.json` currently declares `UNLICENSED`. Dependencies retain their own licenses.
