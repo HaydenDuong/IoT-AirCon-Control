@@ -182,14 +182,14 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Acceptance criteria:**
 
-- [ ] Processed event identity has a single authoritative location.
-- [ ] Repeating an event produces no repeated mode change or history entry.
-- [ ] The atomicity requirement covering event, state, and history is documented.
+- [x] Processed event identity has a single authoritative location.
+- [x] Repeating an event produces no repeated mode change or history entry.
+- [x] The atomicity requirement covering event, state, and history is documented.
 
 **Verification:**
 
-- [ ] Duplicate-event unit or component test passes.
-- [ ] Explain why an in-memory set is insufficient after restart or with multiple instances.
+- [x] Duplicate-event unit or component test passes.
+- [x] Explain why an in-memory set is insufficient after restart or with multiple instances.
 
 **Dependencies:** Task 8
 
