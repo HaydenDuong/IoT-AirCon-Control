@@ -1,0 +1,71 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Creates tables
+model ProcessedEvent {
+  eventId String @id @map("event_id") @db.VarChar(128)
+
+  sensorId String @map("sensor_id") @db.VarChar(128)
+
+  zoneId String @map("zone_id") @db.VarChar(128)
+
+  observedAt DateTime @map("observed_at") @db.Timestamptz(3)
+
+  roomTemperatureC Float @map("room_temperature_c") @db.DoublePrecision
+
+  // zone: event belongs to one zone
+  // fields: [zoneId] == uses field zoneId of event as Foreign Key
+  // references: [zoneId] == referencing Primary Key of ZoneState, which is its "zone_id" field
+  // This mean: every event belongs to one zone only, 1-to-1
+  // Tương tự như zone: ZoneState (Prisma loại đi :)
+  zone ZoneState @relation(fields: [zoneId], references: [zoneId])
+
+  transitionHistory TransitionHistory?
+
+  @@unique([eventId, zoneId])
+  @@map("processed_events")
+}
+
+model ZoneState {
+  zoneId String @id @map("zone_id") @db.VarChar(128)
+
+  currentMode String @map("current_mode") @db.VarChar(4)
+
+  lastAcceptedObservedAt DateTime? @map("last_accepted_observed_at") @db.Timestamptz(3)
+
+  // This line means 1 zone can have many events: 1-to-n
+  // Nó tương tự như processsedEvents: ProcessedEvent[] 
+  processedEvents ProcessedEvent[]
+
+  @@map("zone_state")
+}
+
+model TransitionHistory {
+  sourceEventId String @id @map("source_event_id") @db.VarChar(128)
+
+  zoneId String @map("zone_id") @db.VarChar(128)
+
+  previousMode String @map("previous_mode") @db.VarChar(4)
+
+  nextMode String @map("next_mode") @db.VarChar(4)
+
+  sourceObservedAt DateTime @map("source_observed_at") @db.Timestamptz(3)
+
+  reason String @map("reason") @db.Text
+
+  sourceEvent ProcessedEvent @relation(fields: [sourceEventId, zoneId], references: [eventId, zoneId])
+
+  @@unique([sourceEventId, zoneId])
+  @@map("transition_history")
+}

@@ -4,19 +4,20 @@ A learning project modelling one temperature-controlled home zone with simulated
 
 Rebuilt from an earlier university IoT project through small, tested increments.
 
-> **Work in progress.** Domain rules and application processing are implemented and tested with in-memory repositories. PostgreSQL persistence and MQTT integration are planned. This project does not control physical HVAC equipment.
+> **Work in progress.** Domain rules and application processing have unit tests. A Prisma 7 PostgreSQL adapter has integration tests for reads, accepted-event writes, and transaction rollback. Concurrent processing and MQTT ingestion are not yet implemented or verified. This project does not control physical HVAC equipment.
 
 ## Current progress
 
-| Area                                                              | Status                                  |
-| ----------------------------------------------------------------- | --------------------------------------- |
-| Pure mode decisions and hysteresis                                | Implemented with unit tests             |
-| Transition modelling and direct-reversal guards                   | Implemented with unit tests             |
-| Duplicate, conflicting, stale, and equal-timestamp event handling | Implemented in the application use case |
-| Persistence contract and sequential retry behaviour               | Tested with in-memory repositories      |
-| PostgreSQL adapter, transactions, and concurrency verification    | Planned                                 |
-| MQTT ingestion, payload validation, and deterministic simulator   | Planned                                 |
-| End-to-end flow, instrumentation, and load testing                | Planned                                 |
+| Area                                                              | Status                                             |
+| ----------------------------------------------------------------- | -------------------------------------------------- |
+| Pure mode decisions and hysteresis                                | Implemented with unit tests                        |
+| Transition modelling and direct-reversal guards                   | Implemented with unit tests                        |
+| Duplicate, conflicting, stale, and equal-timestamp event handling | Implemented in the application use case            |
+| Persistence contract and sequential retry behaviour               | Tested with in-memory repositories                 |
+| PostgreSQL adapter and transaction rollback                       | Implemented with 8 real-database integration tests |
+| Concurrent event-processing correctness                           | Not yet verified; Task 11                          |
+| MQTT ingestion, payload validation, and deterministic simulator   | Planned                                            |
+| End-to-end flow, instrumentation, and load testing                | Planned                                            |
 
 See the [task list](documents/tasks/todo.md) for acceptance criteria and the [implementation plan](documents/tasks/plan.md) for scope.
 
@@ -59,7 +60,11 @@ The application use case expects validated input. Identity checks precede timest
 
 An accepted event is recorded even when the mode does not change. It advances the observation time, but creates history only when the mode changes.
 
-The persistence port requires the processed event, updated state, and optional history to commit atomically. Application tests verify orchestration and sequential retries. Database atomicity and concurrent processing require the planned PostgreSQL adapter and integration tests.
+The persistence port requires the processed event, updated state, and optional history to commit atomically. The PostgreSQL adapter implements this boundary with one Prisma transaction. Integration tests inspect stored records for accepted events with and without a mode change. A failure test makes history reference a nonexistent source event and verifies that the event insert and zone-state update are rolled back.
+
+Application tests verify orchestration and sequential retries using an in-memory repository; persistence tests exercise the adapter directly. These tests do not yet prove that the application's read-before-write flow is safe under concurrent processing. That is Task 11.
+
+Version 1 requires UTC observation timestamps in `YYYY-MM-DDTHH:mm:ss.SSSZ` form, with exactly three fractional-second digits. Incoming-message validation is still deferred to the ingestion boundary; the use case and adapter expect validated input.
 
 See the [event contract](documents/event-contract.md) for validation rules, ordering, and invariants.
 
@@ -67,27 +72,29 @@ See the [event contract](documents/event-contract.md) for validation rules, orde
 
 The project uses a **modular monolith**. Pure domain functions are independent of NestJS, messaging clients, and database libraries.
 
-Current flow, exercised through tests:
+The application use case is unit-tested through the persistence port. The PostgreSQL implementation of that port is integration-tested separately:
 
 ```mermaid
 flowchart LR
     E[Validated temperature event] --> A[Application use case]
     A --> D[Pure domain functions]
     A --> P[Persistence port]
-    P --> F[In-memory test repository]
+    P --> F[In-memory repository in application tests]
+    P --> R[Prisma PostgreSQL adapter]
+    R --> DB[(PostgreSQL)]
 ```
 
-The planned system adds a simulator and Mosquitto ingestion adapter before the application boundary, and a PostgreSQL adapter behind the persistence port. Starting the NestJS scaffold does not yet run that complete flow.
+The persistence adapter maps database records to application types and stores decisions already prepared by the use case. It does not decide operating modes. Prisma and database-specific types stay inside infrastructure code. The planned system adds a simulator and Mosquitto ingestion adapter before the application boundary. Starting the NestJS scaffold does not yet wire up or run the complete event-processing flow.
 
-| Decision                                                                   | Rationale                                                                                                                       |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [Modular monolith](documents/decisions/001-use-modular-monolith.md)        | Keep deployment simple while preserving boundaries; independent service scaling is not currently needed.                        |
-| [PostgreSQL](documents/decisions/002-use-postgresql-for-persistence.md)    | Provide an authoritative store with unique event IDs, transactions, and relational constraints. Adapter implementation is next. |
-| [Local Mosquitto](documents/decisions/003-use-mosquitto-for-local-mqtt.md) | Introduce MQTT locally after core state processing is established. Integration is deferred.                                     |
+| Decision                                                                   | Rationale                                                                                                                                                        |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Modular monolith](documents/decisions/001-use-modular-monolith.md)        | Keep deployment simple while preserving boundaries; independent service scaling is not currently needed.                                                         |
+| [PostgreSQL](documents/decisions/002-use-postgresql-for-persistence.md)    | Provide an authoritative store with unique event IDs, transactions, and relational constraints. The adapter uses Prisma 7 and version-controlled SQL migrations. |
+| [Local Mosquitto](documents/decisions/003-use-mosquitto-for-local-mqtt.md) | Introduce MQTT locally after core state processing is established. Integration is deferred.                                                                      |
 
 ## Try the current implementation
 
-Use Node.js and npm. The repository records `npm@12.2.0` in `package.json`; the lockfile records dependency versions.
+Use Node.js **24.23.0**, recorded in `.node-version`, and npm. The Task 10 checks passed with npm **11.21.3**, bundled with that Node installation. The `packageManager` field currently still records `npm@12.2.0`; it has not been aligned with the local toolchain. `package-lock.json` records dependency versions.
 
 ```sh
 git clone https://github.com/HaydenDuong/IoT-AirCon-Control.git
@@ -104,16 +111,86 @@ npm test -- src/aircon/application/process-temperature-event.spec.ts
 
 Tests cover decisions, transitions, ordering, first observations, missing state, accepted readings without mode changes, and sequential retries without repeated history.
 
+### Local PostgreSQL and Prisma setup
+
+Run the following commands from the repository root. Docker Desktop or another Docker Engine with Compose must be running. PostgreSQL runs in the container on port `5432`; clients on the PC use `localhost:5435`.
+
+Create an ignored `.env` file with these local-development example values. Replace `CHANGE_ME_LOCAL_ONLY` consistently before starting PostgreSQL. These are setup examples, not deployed credentials. URL-encode special characters in connection-string passwords.
+
+```dotenv
+POSTGRES_USER=aircon
+POSTGRES_PASSWORD=CHANGE_ME_LOCAL_ONLY
+POSTGRES_DB=aircon_dev
+DATABASE_URL="postgresql://aircon:CHANGE_ME_LOCAL_ONLY@localhost:5435/aircon_dev?schema=public"
+```
+
+Start the service and check the logs for `database system is ready to accept connections` before applying migrations:
+
+```sh
+docker compose up -d postgres
+docker compose ps
+docker compose logs --tail 30 postgres
+```
+
+The named volume retains database files when the container is recreated. `POSTGRES_*` values initialise an empty data directory; changing `.env` does not change passwords or recreate databases in an existing volume.
+
+Apply the checked-in migrations and generate the client:
+
+```sh
+npx prisma migrate deploy --config prisma7.config.ts
+npx prisma generate --config prisma7.config.ts
+```
+
+`migrate deploy` applies existing migrations; it does not create new ones. For a schema change during development, create and review a migration with `migrate dev --create-only`. Keep custom `CHECK` constraints in the SQL migrations. Client generation is a separate step after model changes. Generated files under `src/generated/prisma` are ignored and should not be edited manually.
+
+The adapter requires a zone to be explicitly initialised before processing its first event. It does not silently create a missing zone or assume `OFF`. Integration-test fixtures initialise `bedroom`; there is no application startup seed yet.
+
+### Real PostgreSQL integration tests
+
+Create the separate test database once, using the example user above:
+
+```sh
+docker compose exec postgres psql -U aircon -d aircon_dev -c "CREATE DATABASE aircon_test;"
+```
+
+Create an ignored `.env.test` file containing only the test URL, using the same actual user/password as `.env`:
+
+```dotenv
+DATABASE_URL="postgresql://aircon:CHANGE_ME_LOCAL_ONLY@localhost:5435/aircon_test?schema=public"
+```
+
+Then prepare the test schema and run the suite:
+
+```sh
+npx prisma migrate deploy --config prisma7.test.config.ts
+npm run test:integration
+```
+
+For the focused adapter suite:
+
+```sh
+npm run test:integration -- test/integration/prisma-event-processing-repository.test.ts
+```
+
+The Prisma test config and Vitest integration config explicitly load `.env.test` and reject URLs whose database name is not `aircon_test`. The test database is separate from `aircon_dev`, but uses the same local server. Test setup deletes history, processed events, and zone state before each test, then creates an initial `OFF` bedroom. Use a disposable local test database: its rows are replaced by the tests. Test files run sequentially; do not run multiple integration-test processes against this same database at once.
+
+The eight tests cover missing/existing events, missing/initialised/active zones, accepted events with and without history, and rollback on a history foreign-key failure. They do not prove crash recovery or concurrent event-processing correctness.
+
+### Verification checkpoint
+
+Developer-reported checks on 2026-12-11: **31 unit tests and 8 integration tests passed**, type-aware lint and the NestJS build passed, and the adapter/test formatting check passed. These are results for the current learning slice, not a production-readiness claim.
+
 ### Development commands
 
-| Command              | Purpose                                 |
-| -------------------- | --------------------------------------- |
-| `npm test`           | Run unit tests                          |
-| `npm run test:watch` | Rerun tests during development          |
-| `npm run lint`       | Run type-aware Oxlint checks            |
-| `npm run build`      | Compile the NestJS application          |
-| `npm run format`     | Format TypeScript source and tests      |
-| `npm run start:dev`  | Start the NestJS scaffold in watch mode |
+| Command                    | Purpose                                 |
+| -------------------------- | --------------------------------------- |
+| `npm test`                 | Run unit tests                          |
+| `npm run test:integration` | Run adapter tests against `aircon_test` |
+| `npm run test:watch`       | Rerun tests during development          |
+| `npm run lint`             | Run type-aware Oxlint checks            |
+| `npm run build`            | Compile the NestJS application          |
+| `npm run format`           | Format TypeScript source and tests      |
+| `npm run start:dev`        | Start the NestJS scaffold in watch mode |
 
 See [project commands](documents/learning_documents/project-commands.md) for explanations and additional scripts.
 
@@ -121,12 +198,15 @@ See [project commands](documents/learning_documents/project-commands.md) for exp
 
 - [Domain logic](src/aircon/domain): pure mode decisions, transition models, and their tests.
 - [Application processing](src/aircon/application): event-processing use case, persistence port, and tests.
+- [Persistence adapter](src/aircon/infrastructure/prisma-event-processing-repository.ts): Prisma-backed reads and atomic accepted-event writes.
+- [Persistence integration tests](test/integration/prisma-event-processing-repository.test.ts): stored-record assertions and real PostgreSQL rollback.
+- [Prisma schema and migrations](prisma): database models, relationships, and SQL constraints.
 - [Architecture decisions](documents/decisions): alternatives, trade-offs, and rationale.
 - [Learning notes](documents/learning_documents): concepts and development workflow.
 
 ## Next steps and limits
 
-Next: implement the PostgreSQL adapter and verify transactions against an isolated real database, followed by concurrency tests and MQTT integration.
+Next: prove concurrent event-processing correctness in Task 11, then add MQTT ingestion and payload validation. The current read-before-write flow is not yet concurrency-safe by demonstrated evidence. A successful database transaction or MQTT acknowledgement alone does not prove that the entire event-processing flow is safe under concurrency.
 
 Multiple zones, occupancy rules, weather forecasts, physical actuation, microservices, Kubernetes, and cloud deployment are outside the initial scope. This project makes no production-readiness or building-scale performance claims.
 

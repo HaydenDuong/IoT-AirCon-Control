@@ -25,3 +25,9 @@ coverage/
 # OS files
 .DS_Store
 Thumbs.db
+/src/generated/prisma
+
+# AI-related folders
+.agents/
+.claude/
+.windsurf/

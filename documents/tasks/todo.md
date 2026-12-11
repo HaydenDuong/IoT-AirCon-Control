@@ -201,15 +201,21 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Acceptance criteria:**
 
-- [ ] Schema enforces important uniqueness and relationship constraints.
-- [ ] Application/domain code does not depend directly on database-specific types.
-- [ ] One transaction or atomic operation protects the documented consistency boundary.
+- [x] Schema enforces important uniqueness and relationship constraints.
+- [x] Application/domain code does not depend directly on database-specific types.
+- [x] One transaction or atomic operation protects the documented consistency boundary.
 
 **Verification:**
 
-- [ ] Integration tests run against an isolated database.
-- [ ] Inspect stored current mode and transition history for one scenario.
-- [ ] Explain what happens if persistence fails halfway through processing.
+- [x] Integration tests run against an isolated database.
+- [x] Inspect stored current mode and transition history for one scenario.
+- [x] Explain what happens if persistence fails halfway through processing.
+
+**Verification evidence (2026-12-11):** The developer ran 8 integration tests against the separate local PostgreSQL database `aircon_test`, with database-name guards in the test configurations. Tests inspect persisted event/state/history for accepted readings with and without a mode change. A history insert using a nonexistent source event rejects with `P2003`; the test confirms no processed event remains, bedroom retains its initial `OFF`/null-timestamp state, and history is empty. All three writes use the same Prisma transaction client. The developer also confirmed 31 unit tests, lint, build, and focused formatting checks pass.
+
+**Scope and closure:** Implementation, verification, and the transaction explain-back are complete. Incoming-message validation and concurrent read/decide/write correctness are not claimed by this task. README setup/test instructions and the canonical millisecond timestamp contract are documented. The focused commit is still pending; under the task-list completion rule, final task closure awaits that commit.
+
+- [ ] Create the reviewed, focused Task 10 commit.
 
 **Dependencies:** Task 9
 

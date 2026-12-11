@@ -15,11 +15,11 @@
 
 ```json
 {
-    "eventId": "event-00001",
-    "sensorId": "bedroom-temperature-1",
-    "zoneId": "bedroom",
-    "observedAt": "2026-10-08T05:15:00.000Z",
-    "roomTemperatureC": 17.2
+  "eventId": "event-00001",
+  "sensorId": "bedroom-temperature-1",
+  "zoneId": "bedroom",
+  "observedAt": "2026-10-08T05:15:00.000Z",
+  "roomTemperatureC": 17.2
 }
 ```
 
@@ -27,13 +27,13 @@ Version 1 accepts only Celsius through `roomTemperatureC`. Supporting another un
 
 ## 2. Field Definitions
 
-| Field | Producer | Meaning | Important rule |
-| --- | --- | --- | --- |
-| `eventId` | Simulator | Identifies one logical temperature reading | Reused when the same reading is retried; every new reading receives a new `eventId` |
-| `sensorId` | Simulator Configuration | Identity of the producing sensor | Stable across readings |
-| `zoneId` | Simulator Configuration | Identifies the temperature-controlled zone measured by the sensor | `bedroom` in month one |
-| `observedAt` | Simulator | Time at which the sensor measured the room temperature | Valid ISO 8601 UTC timestamp ending in `Z` |
-| `roomTemperatureC` | Simulator | Room temperature measured by the sensor | Finite Celsius number |
+| Field              | Producer                | Meaning                                                           | Important rule                                                                                     |
+| ------------------ | ----------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `eventId`          | Simulator               | Identifies one logical temperature reading                        | Reused when the same reading is retried; every new reading receives a new `eventId`                |
+| `sensorId`         | Simulator Configuration | Identity of the producing sensor                                  | Stable across readings                                                                             |
+| `zoneId`           | Simulator Configuration | Identifies the temperature-controlled zone measured by the sensor | `bedroom` in month one                                                                             |
+| `observedAt`       | Simulator               | Time at which the sensor measured the room temperature            | Valid UTC timestamp in `YYYY-MM-DDTHH:mm:ss.SSSZ` form with exactly three fractional-second digits |
+| `roomTemperatureC` | Simulator               | Room temperature measured by the sensor                           | Finite Celsius number                                                                              |
 
 ## 3. Validation Rules
 
@@ -52,9 +52,14 @@ Version 1 accepts only Celsius through `roomTemperatureC`. Supporting another un
 - `eventId`, `sensorId`, and `zoneId` must contain between 1 and 128 characters.
 - IDs may contain letters, numbers, hyphens, underscores, periods, and colons.
 - The `bedroom-temperature-1` sensor is authorised to report only for the `bedroom` zone in month one.
-- `observedAt` must be a valid ISO 8601 UTC timestamp ending in `Z`.
+- `observedAt` must be a valid calendar date/time in the canonical UTC form `YYYY-MM-DDTHH:mm:ss.SSSZ`, with exactly three fractional-second digits and a trailing uppercase `Z`.
+- For example, `2026-12-11T00:00:00.000Z` is valid. Representations without fractional seconds, with a different number of fractional-second digits, or with an offset such as `+00:00` are outside the version 1 contract, even when they describe the same instant. They must be rejected at ingestion rather than silently rounded by persistence.
 - `roomTemperatureC` must be finite and between -50°C and 60°C inclusive.
 - A valid timestamp may still be stale. Stale-event handling is defined separately in the ordering policy.
+
+The fixed millisecond representation matches PostgreSQL `TIMESTAMPTZ(3)` and the adapter's `Date`/`toISOString()` mapping. Keeping one representation prevents persistence round-trips from changing a validated timestamp string and causing a false conflict on retry. The current application compares validated `observedAt` strings when checking identity; it does not normalise arbitrary timestamp formats.
+
+**Implementation status:** Structural and semantic incoming-message validation, including this timestamp restriction, is not implemented yet. It belongs at the future ingestion boundary before the use case is called. The persistence adapter and application currently rely on the validated-input precondition; declaring `TIMESTAMPTZ(3)` alone does not enforce the input contract.
 
 ### 3.3 Invalid-Event Effect (What is the system allowed or forbidden to do after an incoming event fails validation)
 
@@ -127,17 +132,19 @@ diagnostic logs or metrics, but must not produce a mode transition.
 - When transition history exists, the zone's current mode must agree with the next mode of its latest successfully committed transition.
 - An `eventId` may be associated with at most one transition-history entry.
 - Every accepted event advances the zone's last accepted observation time, even when it does not change the operating mode.
-- Event acceptance, the last accepted observation time, any current-mode update, and any transition-history insertion form one consistency boundary. They must eventually be committed atomically so that partial processing cannot leave these records in disagreement.
+- Event acceptance, the last accepted observation time, any current-mode update, and any transition-history insertion form one consistency boundary. They must be committed atomically so that partial processing cannot leave these records in disagreement.
+
+The Task 10 PostgreSQL adapter implements this write boundary with a single Prisma transaction. A real PostgreSQL integration test verifies that a history foreign-key failure rejects the operation and rolls back both the processed-event insert and the zone-state update. This proves the tested write atomicity case; it does not yet prove concurrent correctness for the application's earlier identity/state reads and mode decision. Concurrency verification remains Task 11.
 
 ## 6. Contract Examples
 
-| Category | Scenario | Classification | Expected effect |
-| --- | --- | --- | --- |
-| Valid event | The candidate event from Section 1 has a new `eventId` and an `observedAt` value later than the zone's last accepted observation | Accepted | Continue to mode-decision processing |
-| Structurally invalid | `roomTemperatureC` is `"17.2"` instead of the number `17.2` | Rejected | Do not invoke mode-decision logic, change mode, or create transition history |
-| Semantically invalid | `eventId` contains only whitespace | Rejected | Do not invoke mode-decision logic, change mode, or create transition history |
-| Duplicate | The same `eventId` and the same five validated field values are received again | Duplicate | Do not repeat the previously produced business effect |
-| Conflicting event ID | An existing `eventId` is reused with a different temperature or another changed contract field | Conflict | Reject the event and preserve current domain state |
-| Stale event | A different `eventId` arrives with an `observedAt` value older than the zone's last accepted observation | Stale | Do not invoke mode-decision logic, change mode, or create transition history |
-| Non-newer event | A different `eventId` has an `observedAt` value equal to the zone's last accepted observation | Ambiguous/non-newer | Reject the event without changing domain state |
-| Accepted without transition | A valid, new, newer event reports 22°C while the current mode is `OFF`, and the calculated next mode remains `OFF` | Accepted with no mode change | Record the event as processed and advance the last accepted observation time; do not create transition history |
+| Category                    | Scenario                                                                                                                         | Classification               | Expected effect                                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Valid event                 | The candidate event from Section 1 has a new `eventId` and an `observedAt` value later than the zone's last accepted observation | Accepted                     | Continue to mode-decision processing                                                                           |
+| Structurally invalid        | `roomTemperatureC` is `"17.2"` instead of the number `17.2`                                                                      | Rejected                     | Do not invoke mode-decision logic, change mode, or create transition history                                   |
+| Semantically invalid        | `eventId` contains only whitespace                                                                                               | Rejected                     | Do not invoke mode-decision logic, change mode, or create transition history                                   |
+| Duplicate                   | The same `eventId` and the same five validated field values are received again                                                   | Duplicate                    | Do not repeat the previously produced business effect                                                          |
+| Conflicting event ID        | An existing `eventId` is reused with a different temperature or another changed contract field                                   | Conflict                     | Reject the event and preserve current domain state                                                             |
+| Stale event                 | A different `eventId` arrives with an `observedAt` value older than the zone's last accepted observation                         | Stale                        | Do not invoke mode-decision logic, change mode, or create transition history                                   |
+| Non-newer event             | A different `eventId` has an `observedAt` value equal to the zone's last accepted observation                                    | Ambiguous/non-newer          | Reject the event without changing domain state                                                                 |
+| Accepted without transition | A valid, new, newer event reports 22°C while the current mode is `OFF`, and the calculated next mode remains `OFF`               | Accepted with no mode change | Record the event as processed and advance the last accepted observation time; do not create transition history |
