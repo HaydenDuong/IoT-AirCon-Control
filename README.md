@@ -4,7 +4,7 @@ A learning project modelling one temperature-controlled home zone with simulated
 
 Rebuilt from an earlier university IoT project through small, tested increments.
 
-> **Work in progress.** Domain rules and application processing have unit tests. A Prisma 7 PostgreSQL adapter has integration tests for reads, accepted-event writes, and transaction rollback. Concurrent processing and MQTT ingestion are not yet implemented or verified. This project does not control physical HVAC equipment.
+> **Work in progress.** This project simulates a single bedroom zone. PostgreSQL integration tests cover atomic writes and concurrent processing of two readings with distinct event IDs. MQTT ingestion is planned for after Checkpoint C.
 
 ## Current progress
 
@@ -15,7 +15,7 @@ Rebuilt from an earlier university IoT project through small, tested increments.
 | Duplicate, conflicting, stale, and equal-timestamp event handling | Implemented in the application use case            |
 | Persistence contract and sequential retry behaviour               | Tested with in-memory repositories                 |
 | PostgreSQL adapter and transaction rollback                       | Implemented with 8 real-database integration tests |
-| Concurrent event-processing correctness                           | Not yet verified; Task 11                          |
+| Two concurrent readings with distinct event IDs in one zone       | Verified by 2 PostgreSQL integration tests         |
 | MQTT ingestion, payload validation, and deterministic simulator   | Planned                                            |
 | End-to-end flow, instrumentation, and load testing                | Planned                                            |
 
@@ -62,7 +62,7 @@ An accepted event is recorded even when the mode does not change. It advances th
 
 The persistence port requires the processed event, updated state, and optional history to commit atomically. The PostgreSQL adapter implements this boundary with one Prisma transaction. Integration tests inspect stored records for accepted events with and without a mode change. A failure test makes history reference a nonexistent source event and verifies that the event insert and zone-state update are rolled back.
 
-Application tests verify orchestration and sequential retries using an in-memory repository; persistence tests exercise the adapter directly. These tests do not yet prove that the application's read-before-write flow is safe under concurrent processing. That is Task 11.
+Application unit tests cover sequential retries using an in-memory repository. Two PostgreSQL integration tests run the full use case with distinct event IDs for the same zone. When the older event commits first, the newer event retries using the updated mode. When the newer event commits first, the older event retries and returns `STALE`. Both tests inspect the final zone state and transition history.
 
 Version 1 requires UTC observation timestamps in `YYYY-MM-DDTHH:mm:ss.SSSZ` form, with exactly three fractional-second digits. Incoming-message validation is still deferred to the ingestion boundary; the use case and adapter expect validated input.
 
@@ -72,7 +72,7 @@ See the [event contract](documents/event-contract.md) for validation rules, orde
 
 The project uses a **modular monolith**. Pure domain functions are independent of NestJS, messaging clients, and database libraries.
 
-The application use case is unit-tested through the persistence port. The PostgreSQL implementation of that port is integration-tested separately:
+Application unit tests use an in-memory implementation of the persistence port. PostgreSQL integration tests exercise the adapter directly and through the use case.
 
 ```mermaid
 flowchart LR
@@ -166,7 +166,7 @@ npx prisma migrate deploy --config prisma7.test.config.ts
 npm run test:integration
 ```
 
-For the focused adapter suite:
+To run the adapter and concurrency tests together:
 
 ```sh
 npm run test:integration -- test/integration/prisma-event-processing-repository.test.ts
@@ -174,18 +174,18 @@ npm run test:integration -- test/integration/prisma-event-processing-repository.
 
 The Prisma test config and Vitest integration config explicitly load `.env.test` and reject URLs whose database name is not `aircon_test`. The test database is separate from `aircon_dev`, but uses the same local server. Test setup deletes history, processed events, and zone state before each test, then creates an initial `OFF` bedroom. Use a disposable local test database: its rows are replaced by the tests. Test files run sequentially; do not run multiple integration-test processes against this same database at once.
 
-The eight tests cover missing/existing events, missing/initialised/active zones, accepted events with and without history, and rollback on a history foreign-key failure. They do not prove crash recovery or concurrent event-processing correctness.
+Eight tests exercise the adapter's reads, accepted-event writes, and transaction rollback. Two concurrency tests coordinate overlapping calls to the use case against the same bedroom row.
 
 ### Verification checkpoint
 
-Developer-reported checks on 2026-12-11: **31 unit tests and 8 integration tests passed**, type-aware lint and the NestJS build passed, and the adapter/test formatting check passed. These are results for the current learning slice, not a production-readiness claim.
+For Task 11, the developer ran all **31 unit tests** and all **10 PostgreSQL integration tests**. The integration suite passed three consecutive times. Type-aware lint reported zero warnings and errors.
 
 ### Development commands
 
 | Command                    | Purpose                                 |
 | -------------------------- | --------------------------------------- |
 | `npm test`                 | Run unit tests                          |
-| `npm run test:integration` | Run adapter tests against `aircon_test` |
+| `npm run test:integration` | Run PostgreSQL integration tests        |
 | `npm run test:watch`       | Rerun tests during development          |
 | `npm run lint`             | Run type-aware Oxlint checks            |
 | `npm run build`            | Compile the NestJS application          |
@@ -199,14 +199,14 @@ See [project commands](documents/learning_documents/project-commands.md) for exp
 - [Domain logic](src/aircon/domain): pure mode decisions, transition models, and their tests.
 - [Application processing](src/aircon/application): event-processing use case, persistence port, and tests.
 - [Persistence adapter](src/aircon/infrastructure/prisma-event-processing-repository.ts): Prisma-backed reads and atomic accepted-event writes.
-- [Persistence integration tests](test/integration/prisma-event-processing-repository.test.ts): stored-record assertions and real PostgreSQL rollback.
+- [PostgreSQL integration tests](test/integration/prisma-event-processing-repository.test.ts): adapter behaviour, rollback, and state and history after concurrent readings.
 - [Prisma schema and migrations](prisma): database models, relationships, and SQL constraints.
 - [Architecture decisions](documents/decisions): alternatives, trade-offs, and rationale.
 - [Learning notes](documents/learning_documents): concepts and development workflow.
 
 ## Next steps and limits
 
-Next: prove concurrent event-processing correctness in Task 11, then add MQTT ingestion and payload validation. The current read-before-write flow is not yet concurrency-safe by demonstrated evidence. A successful database transaction or MQTT acknowledgement alone does not prove that the entire event-processing flow is safe under concurrency.
+Review Tasks 8–11 at Checkpoint C before adding MQTT ingestion and payload validation. The concurrency evidence covers two distinct event IDs targeting the same zone with one retry after a competing update.
 
 Multiple zones, occupancy rules, weather forecasts, physical actuation, microservices, Kubernetes, and cloud deployment are outside the initial scope. This project makes no production-readiness or building-scale performance claims.
 

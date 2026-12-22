@@ -30,6 +30,7 @@ export interface CommitAcceptedEventInput {
   processedEvent: TemperatureEventInput;
   updatedZoneState: ZoneState;
   historyRecord: ModeTransition | null;
+  expectedLastAcceptedObservedAt: string | null;
 }
 
 export interface EventProcessingRepository {
@@ -45,6 +46,8 @@ export interface EventProcessingRepository {
    */
   commitAcceptedEvent(input: CommitAcceptedEventInput): Promise<void>;
 }
+
+export class ZoneStateChangedError extends Error {}
 
 function sameValidatedFields(
   existing: TemperatureEventInput,
@@ -83,7 +86,7 @@ export type ProcessTemperatureEventResult =
       eventId: string;
     };
 
-export async function processTemperatureEvent(
+async function processTemperatureEventOnce(
   event: TemperatureEventInput,
   repository: EventProcessingRepository,
   comfortRange: ComfortRange,
@@ -176,6 +179,7 @@ export async function processTemperatureEvent(
     processedEvent: event,
     updatedZoneState: updatedZoneState,
     historyRecord: newHistoryRecord,
+    expectedLastAcceptedObservedAt: existingZone.lastAcceptedObservedAt,
   };
 
   await repository.commitAcceptedEvent(commitAcceptedEventInput);
@@ -186,4 +190,21 @@ export async function processTemperatureEvent(
     desiredMode: desiredMode,
     modeTransition: transitionOutput,
   };
+}
+
+export async function processTemperatureEvent(
+  event: TemperatureEventInput,
+  repository: EventProcessingRepository,
+  comfortRange: ComfortRange,
+): Promise<ProcessTemperatureEventResult> {
+  try
+  {
+    return await processTemperatureEventOnce(event, repository, comfortRange);
+  } catch (error) {
+    if (error instanceof ZoneStateChangedError) {
+      return await processTemperatureEventOnce(event, repository, comfortRange);
+    }
+
+    throw error;
+  }
 }

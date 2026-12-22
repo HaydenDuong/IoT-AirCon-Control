@@ -134,7 +134,9 @@ diagnostic logs or metrics, but must not produce a mode transition.
 - Every accepted event advances the zone's last accepted observation time, even when it does not change the operating mode.
 - Event acceptance, the last accepted observation time, any current-mode update, and any transition-history insertion form one consistency boundary. They must be committed atomically so that partial processing cannot leave these records in disagreement.
 
-The Task 10 PostgreSQL adapter implements this write boundary with a single Prisma transaction. A real PostgreSQL integration test verifies that a history foreign-key failure rejects the operation and rolls back both the processed-event insert and the zone-state update. This proves the tested write atomicity case; it does not yet prove concurrent correctness for the application's earlier identity/state reads and mode decision. Concurrency verification remains Task 11.
+The PostgreSQL adapter commits the processed event, zone update, and optional transition history in one transaction. An integration test verifies that a history foreign-key failure rolls back the event insert and zone update.
+
+The zone update checks that the stored `lastAcceptedObservedAt` still equals the timestamp read by the use case, including `null` for the first observation. If no row matches, the transaction rolls back. The use case retries once with the same event, beginning with the identity lookup. For a new event ID, it reads the current zone state and applies the ordering policy before deciding the mode. If the retry encounters another zone-state change, the error propagates to the caller.
 
 ## 6. Contract Examples
 

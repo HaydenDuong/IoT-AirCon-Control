@@ -1,9 +1,10 @@
 import type { PrismaClient } from '../../generated/prisma/client.js';
-import type {
+import {
   CommitAcceptedEventInput,
   EventProcessingRepository,
   TemperatureEventInput,
   ZoneState,
+  ZoneStateChangedError,
 } from '../application/process-temperature-event.js';
 
 export class PrismaEventProcessingRepository implements EventProcessingRepository {
@@ -89,6 +90,14 @@ export class PrismaEventProcessingRepository implements EventProcessingRepositor
       );
     }
 
+    let expectedLastAcceptedObservedAt: Date | null;
+
+    if (input.expectedLastAcceptedObservedAt === null) {
+      expectedLastAcceptedObservedAt = null;
+    } else {
+      expectedLastAcceptedObservedAt = new Date(input.expectedLastAcceptedObservedAt);
+    }
+
     await this.prisma.$transaction(async (tx) => {
       // Insert processed event
       await tx.processedEvent.create({
@@ -102,15 +111,20 @@ export class PrismaEventProcessingRepository implements EventProcessingRepositor
       });
 
       // Update zone state
-      await tx.zoneState.update({
+      const updateResult = await tx.zoneState.updateMany({
         where: {
           zoneId: input.updatedZoneState.zoneId,
+          lastAcceptedObservedAt: expectedLastAcceptedObservedAt,
         },
         data: {
           currentMode: input.updatedZoneState.currentMode,
           lastAcceptedObservedAt: lastAcceptedObservedAt,
         },
       });
+
+      if (updateResult.count === 0) {
+        throw new ZoneStateChangedError('Zone state changed since it was read');
+      }
 
       // Insert transition history
       if (input.historyRecord !== null) {

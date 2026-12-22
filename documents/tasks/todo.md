@@ -213,9 +213,9 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Verification evidence (2026-12-11):** The developer ran 8 integration tests against the separate local PostgreSQL database `aircon_test`, with database-name guards in the test configurations. Tests inspect persisted event/state/history for accepted readings with and without a mode change. A history insert using a nonexistent source event rejects with `P2003`; the test confirms no processed event remains, bedroom retains its initial `OFF`/null-timestamp state, and history is empty. All three writes use the same Prisma transaction client. The developer also confirmed 31 unit tests, lint, build, and focused formatting checks pass.
 
-**Scope and closure:** Implementation, verification, and the transaction explain-back are complete. Incoming-message validation and concurrent read/decide/write correctness are not claimed by this task. README setup/test instructions and the canonical millisecond timestamp contract are documented. The focused commit is still pending; under the task-list completion rule, final task closure awaits that commit.
+**Scope and closure:** Task 10 completed the PostgreSQL adapter, transaction rollback verification, setup instructions, and canonical millisecond timestamp contract. Concurrent processing is covered in Task 11.
 
-- [ ] Create the reviewed, focused Task 10 commit.
+- [x] Create the reviewed, focused Task 10 commit: `f7e73f3` (`feat: add PostgreSQL persistence adapter`).
 
 **Dependencies:** Task 9
 
@@ -227,15 +227,22 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Acceptance criteria:**
 
-- [ ] Test starts concurrent operations rather than merely executing quickly in sequence.
-- [ ] Final current mode and history remain internally consistent; HEAT and COOL cannot both be active.
-- [ ] The policy for out-of-order readings is documented instead of hidden.
+- [x] Test starts concurrent operations rather than merely executing quickly in sequence.
+- [x] Final current mode and history remain internally consistent; HEAT and COOL cannot both be active.
+- [x] The policy for out-of-order readings is documented in the [event contract](../event-contract.md).
 
 **Verification:**
 
-- [ ] Concurrent integration test passes repeatedly.
-- [ ] Evidence from the failing implementation is retained in notes if a race was discovered.
-- [ ] Explain why read-then-write can race.
+- [x] Concurrent integration test passes repeatedly.
+- [x] Evidence from the failing implementation is retained in notes if a race was discovered.
+- [x] Explain why read-then-write can race.
+
+**PostgreSQL test evidence:**
+
+- Before the fix, two events with different IDs both read the bedroom state as `OFF` with no accepted timestamp. Both were accepted. A (10:00, 17°C) recorded `OFF → HEAT`. B (10:01, 22°C) had already read `OFF`, so it recorded no transition. The test expected two history rows and received one.
+- The zone update now checks the timestamp read by the use case. If the update matches no row, the transaction rolls back and the use case retries once from the identity and zone reads.
+- When A committed first, B read `HEAT/10:00` on retry and recorded `HEAT → OFF`. A second test forced B to commit first: A then returned `STALE` and history stayed empty. Both orders left the bedroom at `OFF/10:01`.
+- All 10 PostgreSQL integration tests passed in three consecutive runs. All 31 unit tests passed, and lint reported zero warnings and errors.
 
 **Dependencies:** Task 10
 
