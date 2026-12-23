@@ -145,6 +145,21 @@ npx prisma generate --config prisma7.config.ts
 
 The adapter requires a zone to be explicitly initialised before processing its first event. It does not silently create a missing zone or assume `OFF`. Integration-test fixtures initialise `bedroom`; there is no application startup seed yet.
 
+### Local MQTT broker
+
+With Docker Desktop running and the local PostgreSQL `.env` from the setup above in place, run these commands in PowerShell from the repository root:
+
+```powershell
+docker compose up -d postgres mosquitto
+docker compose ps
+docker compose logs --tail 20 mosquitto
+Test-NetConnection 127.0.0.1 -Port 1883 -InformationLevel Quiet
+```
+
+Both services should show `Up`. Look for `127.0.0.1:1883->1883/tcp` on the Mosquitto row and `mosquitto version 2.0.23 running` in the broker logs. The PowerShell check returns `True` when Windows can open a TCP connection.
+
+Windows MQTT clients connect to `127.0.0.1:1883`. Clients in other containers on the same Compose network connect to `mosquitto:1883`. The local broker accepts anonymous connections and reads its configuration from [mosquitto.conf](mosquitto/config/mosquitto.conf). See the [MQTT delivery contract](documents/event-contract.md#mqtt-delivery) for the temperature topic, QoS, retain flag, and client IDs.
+
 ### Real PostgreSQL integration tests
 
 Create the separate test database once, using the example user above:

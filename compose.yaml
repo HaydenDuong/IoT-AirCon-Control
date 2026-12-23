@@ -1,5 +1,6 @@
 services:
   postgres:
+    container_name: application-database
     image: postgres:17
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -9,6 +10,14 @@ services:
       - "127.0.0.1:5435:5432"
     volumes:
       - aircon_postgres_data:/var/lib/postgresql/data
+
+  mosquitto:
+    container_name: mosquitto-message-broker
+    image: eclipse-mosquitto:2.0.23
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - "./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"  # "ro" = read-only
 
 volumes:
   aircon_postgres_data:

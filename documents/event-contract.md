@@ -11,6 +11,18 @@
 - One authoritative simulated temperature sensor exists for the zone in month one.
 - Comfort configuration and current mode are not sensor-event fields.
 
+## MQTT delivery
+
+For month one, the simulator publishes to `aircon/bedroom/temperature` and the ingestion client subscribes to that topic. The zone in the topic must match the `zoneId` in the payload.
+
+Temperature publishers use QoS 1 so the broker acknowledges receipt with `PUBACK`. If acknowledgement is lost, the same reading may be delivered again. A retry reuses the original event ID and payload.
+
+The ingestion client subscribes at QoS 1. For a QoS 1 reading delivered at that level, the client sends its own `PUBACK` to the broker. This adds an acknowledgement on the subscriber leg and allows redelivery. The acknowledgement confirms receipt by the MQTT client. The application records successful processing separately in PostgreSQL.
+
+Temperature publishers send each reading with `retain=false`. Each event represents a measurement at its `observedAt` time. A fresh subscriber waits for the next reading instead of receiving a retained copy of a previous measurement.
+
+Each client instance uses a distinct MQTT client ID on the local broker and reuses it across reconnects. The bedroom simulator uses `aircon-sim-bedroom-1` and the ingestion client uses `aircon-ingestion-1`. Each concurrent debug terminal uses its own numbered ID, such as `aircon-debug-1` or `aircon-debug-2`, so opening a terminal keeps the other clients connected.
+
 ## 1. Candidate Event
 
 ```json

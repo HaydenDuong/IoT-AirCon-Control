@@ -250,10 +250,10 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 ## Checkpoint C: Correct state processing
 
-- [ ] Tasks 8-11 satisfy their acceptance criteria.
-- [ ] Unit and integration tests pass: `TBD`.
-- [ ] Duplicate and concurrent inputs are covered.
-- [ ] Review with mentor before adding MQTT.
+- [x] Tasks 8-11 satisfy their acceptance criteria. Task 11 was committed in `d54e5bd`.
+- [x] All 31 unit tests passed. All 10 PostgreSQL integration tests passed in three consecutive runs against `aircon_test`.
+- [x] Tests cover sequential redelivery of the same event ID and concurrent processing of two distinct event IDs for one zone. Concurrent deliveries sharing an event ID remain unverified.
+- [x] Mentor review completed before MQTT work. The developer explained the stale read, observed the retry in the debugger, and verified the older event returns `STALE` when the newer reading commits first.
 
 ## Task 12: Add a local MQTT broker
 
@@ -267,9 +267,9 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Verification:**
 
-- [ ] Manually publish and receive one test message.
-- [ ] Stop and restart the broker and record expected client behaviour.
-- [ ] Explain the selected QoS trade-off.
+- [x] Manually published and received `manual-bedroom-001` on `aircon/bedroom/temperature` using the terminal clients.
+- [x] Stopped and restarted the broker while `mosquitto_sub` ran in a separate container. The client reconnected, resubscribed at QoS 1, then received and acknowledged the newly published `manual-bedroom-006`.
+- [x] Explained the QoS 1 trade-off. Each hop acknowledges receipt with `PUBACK`, adding traffic even on a successful delivery. A lost acknowledgement can lead to redelivery. Retries reuse the original `eventId` and payload so the application can recognise a committed reading on sequential retry and avoid repeating its business effect.
 
 **Dependencies:** Checkpoint C
 
