@@ -360,19 +360,19 @@ Checkpoint: the month-one system is correct within its stated guarantees, reprod
 
 ## Risks and Mitigations
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Copying the old lighting architecture into a different domain | High | Extract reusable failure lessons, then derive climate-control requirements independently. |
-| Treating simulated commands as safe physical HVAC control | High | Keep real actuation out of scope and label the simulator's guarantees honestly. |
-| Temperature noise causing rapid mode changes | High | Define and test deadband or hysteresis before persistence and MQTT. |
-| Adding Kubernetes to satisfy a resume keyword | High | Treat Kubernetes as post-month-one work unless all required gates pass early. |
-| Mentor writes too much implementation | High | Developer proposes and implements first; use the assistance ladder. |
-| Spending days choosing tools | Medium | Time-box comparisons and choose the simplest option satisfying the invariants. |
-| Tests are postponed | High | Behaviour changes are incomplete until the relevant automated test exists. |
-| Load testing measures only client count | High | Measure event rate, latency, errors, loss, duplication, and resource use; avoid extrapolating to buildings. |
-| Secrets enter version control | High | Add ignore rules immediately and inspect staged changes before every commit. |
-| Four-to-five-hour sessions cause fatigue | Medium | Use focused blocks, stop at one completed slice, and keep two rest days. |
-| Scope expands during the month | High | Add ideas to a post-month-one backlog; do not insert them into the active task list. |
+| Risk                                                          | Impact | Mitigation                                                                                                  |
+| ------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| Copying the old lighting architecture into a different domain | High   | Extract reusable failure lessons, then derive climate-control requirements independently.                   |
+| Treating simulated commands as safe physical HVAC control     | High   | Keep real actuation out of scope and label the simulator's guarantees honestly.                             |
+| Temperature noise causing rapid mode changes                  | High   | Define and test deadband or hysteresis before persistence and MQTT.                                         |
+| Adding Kubernetes to satisfy a resume keyword                 | High   | Treat Kubernetes as post-month-one work unless all required gates pass early.                               |
+| Mentor writes too much implementation                         | High   | Developer proposes and implements first; use the assistance ladder.                                         |
+| Spending days choosing tools                                  | Medium | Time-box comparisons and choose the simplest option satisfying the invariants.                              |
+| Tests are postponed                                           | High   | Behaviour changes are incomplete until the relevant automated test exists.                                  |
+| Load testing measures only client count                       | High   | Measure event rate, latency, errors, loss, duplication, and resource use; avoid extrapolating to buildings. |
+| Secrets enter version control                                 | High   | Add ignore rules immediately and inspect staged changes before every commit.                                |
+| Four-to-five-hour sessions cause fatigue                      | Medium | Use focused blocks, stop at one completed slice, and keep two rest days.                                    |
+| Scope expands during the month                                | High   | Add ideas to a post-month-one backlog; do not insert them into the active task list.                        |
 
 ## Open Questions for Week 1
 
@@ -401,4 +401,3 @@ Only consider these after the final checkpoint:
 - Select workload-driven autoscaling metrics and compare them with CPU-based HPA.
 - Run failure experiments and larger controlled load tests.
 - Add cloud integration after local correctness is reproducible.
-

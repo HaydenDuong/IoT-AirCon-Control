@@ -261,9 +261,9 @@ Month-one scope is one simulated home and one temperature-controlled zone. Comma
 
 **Acceptance criteria:**
 
-- [ ] Broker starts through a documented local-development command.
-- [ ] Topic naming, QoS, retained-message policy, and client-ID policy are documented.
-- [ ] No credentials are committed.
+- [x] Broker starts through a documented local-development command.
+- [x] Topic naming, QoS, retained-message policy, and client-ID policy are documented.
+- [x] No credentials are committed.
 
 **Verification:**
 
